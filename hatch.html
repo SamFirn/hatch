@@ -211,6 +211,26 @@
   .hint{ text-align:center; font:500 10px ui-sans-serif,system-ui,sans-serif; color:var(--cap); padding-top:14px; opacity:.85; }
   .hint kbd{ font:600 10px ui-monospace,monospace; background:rgba(255,255,255,.35); border:1px solid var(--shell-edge); border-radius:5px; padding:1px 5px; }
   @media (prefers-reduced-motion:reduce){ .btn,.internals,.device{ transition:none; } }
+  /* in-page name modal — replaces window.prompt(), which freezes the keyboard
+     on many Android in-app browsers (where most of our traffic lands) */
+  .namemodal{ position:fixed; inset:0; z-index:9999; display:none; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.55); padding:20px; -webkit-tap-highlight-color:transparent; }
+  .namemodal.open{ display:flex; }
+  .namecard{ background:var(--shell,#f4efe6); border:2px solid var(--shell-edge,#c9bfae); border-radius:16px;
+    padding:20px; width:min(320px,100%); box-shadow:0 20px 50px -12px rgba(0,0,0,.5);
+    font-family:ui-sans-serif,system-ui,sans-serif; }
+  .namelbl{ display:block; font:700 15px ui-sans-serif,system-ui,sans-serif; color:var(--ink,#2b2b2b);
+    margin:0 0 12px; text-align:center; }
+  .namefield{ width:100%; box-sizing:border-box; font:700 20px ui-monospace,monospace; text-align:center;
+    text-transform:uppercase; letter-spacing:2px; padding:12px; border:2px solid var(--shell-edge,#c9bfae);
+    border-radius:10px; background:#fff; color:#222; outline:none; }
+  .namefield:focus{ border-color:var(--brand-col,#e8833a); }
+  .namebtns{ display:flex; gap:10px; margin-top:16px; }
+  .namebtn{ flex:1; font:700 14px ui-sans-serif,system-ui,sans-serif; padding:12px; border:none;
+    border-radius:10px; cursor:pointer; touch-action:manipulation; }
+  .namebtn.cancel{ background:rgba(0,0,0,.08); color:#555; }
+  .namebtn.ok{ color:#fff; background:radial-gradient(120% 120% at 35% 28%, var(--coral-hi,#ff9f68), var(--coral,#f47b4a) 55%, var(--coral-lo,#d85f30)); }
+  .namebtn:active{ transform:translateY(1px); }
 </style>
 
 <main class="stage">
@@ -255,6 +275,19 @@
   </div>
   <div class="hint">Keys: <kbd>A</kbd> <kbd>B</kbd> <kbd>C</kbd> &nbsp;or&nbsp; <kbd>←</kbd> select · <kbd>↵</kbd> enter · <kbd>Esc</kbd> back</div>
   <a class="live-link" href="https://twitch.tv/hatchpet" target="_blank" rel="noopener"><span class="dot"></span> <span id="liveTxt">LIVE · Follow us on Twitch</span></a>
+</div>
+
+<div class="namemodal" id="nameModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="nameLbl">
+  <div class="namecard">
+    <label class="namelbl" id="nameLbl" for="nameField">Name your pet</label>
+    <input id="nameField" class="namefield" type="text" maxlength="8" autocomplete="off"
+      autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="text"
+      enterkeyhint="done" placeholder="up to 8 chars">
+    <div class="namebtns">
+      <button type="button" class="namebtn cancel" id="nameCancel">Cancel</button>
+      <button type="button" class="namebtn ok" id="nameOk">OK</button>
+    </div>
+  </div>
 </div>
 </main>
 
@@ -1561,8 +1594,38 @@ function shareCard(){
 /* ============================================================
    INPUT
    ============================================================ */
-function customNamePrompt(){ let n=''; try{ n=window.prompt('Name your pet (up to 8 characters):',''); }catch(e){}
-  if(!n) return ''; return n.toUpperCase().replace(/[^A-Z0-9 !.\-]/g,'').trim().slice(0,8); }
+function sanitizeName(n){ return (n||'').toUpperCase().replace(/[^A-Z0-9 !.\-]/g,'').trim().slice(0,8); }
+let _nameCb=null;
+/* Open the in-page name modal. cb(sanitizedName) runs on OK (empty string = cancelled).
+   Uses a real <input> so the keyboard works on Android in-app browsers, where
+   window.prompt() silently freezes and blocked users from naming their pet. */
+function openNameModal(prefill, cb){
+  _nameCb=cb;
+  const m=document.getElementById('nameModal'), f=document.getElementById('nameField');
+  document.getElementById('nameLbl').textContent=(lang==='id')?'Beri nama hewanmu':'Name your pet';
+  document.getElementById('nameCancel').textContent=(lang==='id')?'Batal':'Cancel';
+  f.placeholder=(lang==='id')?'maks 8 karakter':'up to 8 chars';
+  f.value=prefill||'';
+  m.classList.add('open'); m.setAttribute('aria-hidden','false');
+  setTimeout(()=>{ try{ f.focus(); f.select(); }catch(e){} }, 40);
+}
+function closeNameModal(commit){
+  const m=document.getElementById('nameModal'), f=document.getElementById('nameField');
+  const val=commit ? sanitizeName(f.value) : '';
+  m.classList.remove('open'); m.setAttribute('aria-hidden','true');
+  const cb=_nameCb; _nameCb=null;
+  if(cb) cb(val);
+}
+(function wireNameModal(){
+  const m=document.getElementById('nameModal'), f=document.getElementById('nameField');
+  if(!m) return;
+  document.getElementById('nameOk').addEventListener('click',()=>closeNameModal(true));
+  document.getElementById('nameCancel').addEventListener('click',()=>closeNameModal(false));
+  m.addEventListener('mousedown',e=>{ if(e.target===m) closeNameModal(false); });   // tap backdrop = cancel
+  f.addEventListener('keydown',e=>{ e.stopPropagation();                            // keep game keys from firing while typing
+    if(e.key==='Enter'){ e.preventDefault(); closeNameModal(true); }
+    else if(e.key==='Escape'){ e.preventDefault(); closeNameModal(false); } });
+})();
 function pressA(){ audioUnlock();
   if(mode==='splash'){ mode=bootMode; render(); return; }
   if(mode==='setup'){ sub=sub?0:1; sfx.move(); render(); return; }
@@ -1611,7 +1674,7 @@ function pressB(){ audioUnlock();
 function pressC(){ audioUnlock();
   if(mode==='splash'){ mode=bootMode; render(); return; }
   if(mode==='dex'){ mode=dexReturn; game=null; cursor=0; sfx.back(); render(); return; }
-  if(mode==='naming'){ const nm=customNamePrompt(); if(nm){ s.petName=nm; mode='roam'; sfx.happy(); spawnHeart(); save(); } render(); return; }
+  if(mode==='naming'){ openNameModal('', nm=>{ if(nm){ s.petName=nm; mode='roam'; sfx.happy(); spawnHeart(); fireEv('hatch/named'); save(); } render(); }); return; }
   if(!PAUSED(mode) && mode!=='roam' && mode!=='dead'){ mode='roam'; game=null; sfx.back(); }
   else if(mode==='roam' && cursor!==0){ sfx.back(); }   // C also snaps the menu selector back to the first slot
   cursor=0;
@@ -1690,8 +1753,7 @@ function stepSkin(dir){ let i=SKINS.findIndex(x=>curSkin&&x.id===curSkin.id); if
 function initSkins(){ const p=getPin(); applySkin(p ? (SKINS.find(x=>x.id===p)||SKINS[SKINS.length-1]) : SKINS[Math.floor(Math.random()*SKINS.length)]); }
 document.getElementById('rename').addEventListener('click',()=>{   // rename the pet anytime (top UX request)
   if(!s || !s.alive || s.stage===0){ showToast(tr('HATCH FIRST')); sfx.back(); return; }
-  const nm=customNamePrompt(); if(nm){ s.petName=nm; save(); showToast(nm.toUpperCase()); sfx.happy(); spawnHeart(); }
-  render();
+  openNameModal(s.petName||'', nm=>{ if(nm){ s.petName=nm; save(); showToast(nm.toUpperCase()); sfx.happy(); spawnHeart(); } render(); });
 });
 document.getElementById('style').addEventListener('click',()=>{ applyStyle(styleIdx+1); showToast(STYLE.name); sfx.move(); render(); });
 document.getElementById('shuffle').addEventListener('click',()=>{ try{localStorage.removeItem(PIN_KEY);}catch(e){} applySkin(stepSkin(1)); showToast(curSkin.name.toUpperCase()); sfx.move(); });
